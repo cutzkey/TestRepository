@@ -4,10 +4,11 @@ using UnityEngine;
 namespace JumpItemGame
 {
     /// <summary>
-    /// ステージ全体の進行管理。中心ルール：
-    ///   ・アイテム入手 → ジャンプ可能
-    ///   ・ジャンプ → 権利を消費
-    ///   ・接地 → 空のスポナーがアイテムを再生成
+    /// ステージ進行の管理。中心ルール：
+    ///   ・アイテム入手 → ジャンプストック補充
+    ///   ・ジャンプ → 1 消費（地上/空中）
+    ///   ・接地 → 空のスポナーがアイテム再生成
+    /// クリア時、次ステージがあれば SPACE で移行。
     /// </summary>
     public class GameManager : MonoBehaviour
     {
@@ -24,25 +25,39 @@ namespace JumpItemGame
         public bool Won { get; private set; }
         public bool InputLocked => Won;
 
+        public int Stage { get; private set; } = 1;
+        public int StageCount { get; private set; } = 1;
+        public bool HasNextStage => Stage < StageCount;
+
         public JumpCharge PlayerCharge => _playerCharge;
 
-        void Awake()
-        {
-            Instance = this;
-        }
+        float _wonAt;
 
-        void OnDestroy()
-        {
-            if (Instance == this) Instance = null;
-        }
+        void Awake() => Instance = this;
+        void OnDestroy() { if (Instance == this) Instance = null; }
 
         void Update()
         {
-            if (GameInput.RestartPressed && StageBuilder.Instance != null)
-                StageBuilder.Instance.Rebuild();
+            if (StageBuilder.Instance == null) return;
+
+            if (Won)
+            {
+                if (Time.time - _wonAt > 0.6f && GameInput.JumpPressed)
+                    StageBuilder.Instance.LoadStage(HasNextStage ? Stage + 1 : 1);
+                return;
+            }
+
+            if (GameInput.RestartPressed)
+                StageBuilder.Instance.LoadStage(Stage);
         }
 
         // ---- ライフサイクル ----
+
+        public void SetStage(int stage, int count)
+        {
+            Stage = stage;
+            StageCount = count;
+        }
 
         public void ResetForRebuild()
         {
@@ -67,17 +82,13 @@ namespace JumpItemGame
 
         // ---- ルール ----
 
-        /// <summary>プレイヤーが接地した瞬間に呼ばれる。空スポナーを再生成予約。</summary>
         public void NotifyPlayerLanded()
         {
             for (int i = 0; i < _spawners.Count; i++)
                 if (_spawners[i] != null) _spawners[i].Refill();
         }
 
-        public void SetCheckpoint(Vector2 point)
-        {
-            RespawnPoint = point;
-        }
+        public void SetCheckpoint(Vector2 point) => RespawnPoint = point;
 
         public void KillPlayer()
         {
@@ -94,7 +105,9 @@ namespace JumpItemGame
 
         public void Win()
         {
+            if (Won) return;
             Won = true;
+            _wonAt = Time.time;
             if (_player != null) _player.ResetMotion();
         }
     }

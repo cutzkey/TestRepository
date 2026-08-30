@@ -5,49 +5,49 @@ namespace JumpItemGame
     public enum CatState { Idle, Run, Jump, Fall }
 
     /// <summary>
-    /// 猫型プレイヤーの手続きアニメーション。ドット絵パーツを組み上げ、
-    /// 脚の運び・尻尾の揺れ・耳・瞬き・スクワッシュ&ストレッチを毎フレーム計算する。
+    /// 黒猫プレイヤーの手続きアニメーション。ドット絵パーツを組み上げ、
+    /// 脚の運び・尻尾のうねり・耳・瞬き・スクワッシュ&ストレッチを毎フレーム計算する。
+    /// 尻尾はパラメトリック曲線で 4 節を配置、耳は頭頂の三角形。
     /// </summary>
     public class CatAnimator : MonoBehaviour
     {
-        static readonly Color Fur     = new Color32(0xE9, 0xA1, 0x5C, 0xFF);
-        static readonly Color FurDark = new Color32(0xC4, 0x79, 0x39, 0xFF);
-        static readonly Color FurFar  = new Color32(0xC8, 0x86, 0x50, 0xFF);
-        static readonly Color Belly   = new Color32(0xF7, 0xE6, 0xC9, 0xFF);
-        static readonly Color Pink    = new Color32(0xE8, 0x89, 0x9E, 0xFF);
-        static readonly Color Ink     = new Color32(0x25, 0x21, 0x2C, 0xFF);
+        // 黒猫パレット（真っ黒だと潰れるので少し持ち上げ、リムで縁取り）
+        static readonly Color Fur     = new Color32(0x28, 0x28, 0x30, 0xFF);
+        static readonly Color FurRim  = new Color32(0x50, 0x50, 0x5E, 0xFF);
+        static readonly Color FurDeep = new Color32(0x17, 0x17, 0x1C, 0xFF);
+        static readonly Color Grey    = new Color32(0x55, 0x55, 0x60, 0xFF); // 腹・口まわり・肉球
+        static readonly Color Pink    = new Color32(0xCE, 0x76, 0x8C, 0xFF);
+        static readonly Color EyeCol  = new Color32(0xF0, 0xE7, 0x55, 0xFF); // 黄色い目
+        static readonly Color Pupil   = new Color32(0x1A, 0x1A, 0x20, 0xFF);
 
-        Transform _spinNode;              // 空中ジャンプの回転
-        Transform _pivot;                 // スクワッシュ & ストレッチ
-        Transform _body, _head, _eye, _earL, _earR;
+        Transform _spinNode;   // 空中ジャンプの回転
+        Transform _pivot;      // スクワッシュ&ストレッチ
+        Transform _head, _eye, _pupil, _earL, _earR;
         Transform _legFrontFar, _legBackFar, _legFront, _legBack;
-        Transform _tail0, _tail1, _tail2;
+        readonly Transform[] _tail = new Transform[4];
+        readonly float[] _tailLen = { 0.26f, 0.24f, 0.21f, 0.17f };
+        Vector2 _tailBase = new Vector2(-0.46f, 0.08f);
 
         Vector2 _squash = Vector2.one;
-        float _animT;
-        float _land;          // 着地スクワッシュ 0..1
-        float _spin;          // 空中ジャンプの回転（度）
-        float _blinkTimer = 2f;
-        float _blink;         // 0..1（1 = 閉じ）
+        float _animT, _land, _spin;
+        float _blinkTimer = 2f, _blink;
 
         CatState _state = CatState.Idle;
         int _facing = 1;
-        float _speed01;
-        float _vy;
+        float _speed01, _vy;
 
         void Awake() => BuildRig();
 
-        // ---------- 構築 ----------
+        // ---------------- 構築 ----------------
 
-        Transform Limb(Transform parent, string name, float w, float h, Color c, int order, Vector2 hip)
+        static Transform Seg(Transform parent, string name, float len, float thick, Color c, int order)
         {
             var pivot = new GameObject(name).transform;
             pivot.SetParent(parent, false);
-            pivot.localPosition = hip;
-            var spr = PixelArt.Part(pivot, name + "_s",
-                PixelArt.RoundRect(Mathf.RoundToInt(w * 64), Mathf.RoundToInt(h * 64), Mathf.RoundToInt(Mathf.Min(w, h) * 22), (Color32)c, 64),
-                c, order, new Vector3(0f, -h / 2f, 0f));
-            spr.name = name + "_s";
+            int pw = Mathf.Max(2, Mathf.RoundToInt(thick * 64));
+            int ph = Mathf.Max(2, Mathf.RoundToInt(len * 64));
+            var sp = PixelArt.RoundRect(pw, ph, pw / 2, (Color32)c, 64);
+            PixelArt.Part(pivot, name + "_s", sp, c, order, new Vector3(0f, -len / 2f, 0f));
             return pivot;
         }
 
@@ -56,11 +56,34 @@ namespace JumpItemGame
             var t = new GameObject(name).transform;
             t.SetParent(parent, false);
             t.localPosition = pos;
-            var sprite = ellipse
-                ? PixelArt.Ellipse(Mathf.RoundToInt(w * 64), Mathf.RoundToInt(h * 64), (Color32)c, 64)
-                : PixelArt.RoundRect(Mathf.RoundToInt(w * 64), Mathf.RoundToInt(h * 64), Mathf.RoundToInt(Mathf.Min(w, h) * 20), (Color32)c, 64);
+            int pw = Mathf.Max(2, Mathf.RoundToInt(w * 64));
+            int ph = Mathf.Max(2, Mathf.RoundToInt(h * 64));
+            var sprite = ellipse ? PixelArt.Ellipse(pw, ph, (Color32)c, 64)
+                                 : PixelArt.RoundRect(pw, ph, Mathf.RoundToInt(Mathf.Min(w, h) * 18), (Color32)c, 64);
             PixelArt.AttachSprite(t.gameObject, sprite, c, order);
             return t;
+        }
+
+        Transform Ear(Transform head, string name, Vector2 basePos, float restTilt, int order)
+        {
+            var pivot = new GameObject(name).transform;
+            pivot.SetParent(head, false);
+            pivot.localPosition = basePos;
+            pivot.localRotation = Quaternion.Euler(0, 0, restTilt);
+
+            var outer = new GameObject(name + "_o");
+            outer.transform.SetParent(pivot, false);
+            outer.transform.localPosition = new Vector3(0f, 0.18f, 0f);
+            outer.transform.localScale = new Vector3(0.42f, 0.6f, 1f);
+            PixelArt.AttachSprite(outer, PixelArt.Tri(28, (Color32)Fur, 64), Fur, order);
+
+            var inner = new GameObject(name + "_i");
+            inner.transform.SetParent(pivot, false);
+            inner.transform.localPosition = new Vector3(0f, 0.16f, 0f);
+            inner.transform.localScale = new Vector3(0.22f, 0.38f, 1f);
+            PixelArt.AttachSprite(inner, PixelArt.Tri(20, (Color32)Pink, 64), Pink, order + 1);
+
+            return pivot;
         }
 
         void BuildRig()
@@ -70,47 +93,49 @@ namespace JumpItemGame
             _pivot = new GameObject("Pivot").transform;
             _pivot.SetParent(_spinNode, false);
 
-            // 奥側の脚（暗め）
-            _legBackFar  = Limb(_pivot, "LegBackFar",  0.17f, 0.34f, FurFar, 3, new Vector2(-0.30f, -0.16f));
-            _legFrontFar = Limb(_pivot, "LegFrontFar", 0.17f, 0.34f, FurFar, 3, new Vector2( 0.24f, -0.16f));
+            // 奥の脚
+            _legBackFar  = Seg(_pivot, "LegBackFar", 0.34f, 0.16f, FurDeep, 4);
+            _legFrontFar = Seg(_pivot, "LegFrontFar", 0.34f, 0.16f, FurDeep, 4);
+            _legBackFar.localPosition = new Vector2(-0.28f, -0.14f);
+            _legFrontFar.localPosition = new Vector2(0.22f, -0.14f);
 
-            // 尻尾（根元→先端）
-            _tail0 = Limb(_pivot, "Tail0", 0.17f, 0.30f, FurDark, 4, new Vector2(-0.46f, 0.02f));
-            _tail1 = Limb(_tail0, "Tail1", 0.15f, 0.26f, Fur,     4, new Vector2(0f, -0.28f));
-            _tail2 = Limb(_tail1, "Tail2", 0.12f, 0.22f, Belly,   4, new Vector2(0f, -0.24f));
+            // 尻尾（フラットな 4 節。位置と角度は毎フレーム計算）
+            for (int i = 0; i < 4; i++)
+            {
+                Color tc = i == 3 ? Grey : Fur;
+                _tail[i] = Seg(_pivot, "Tail" + i, _tailLen[i], 0.17f - i * 0.02f, tc, 6);
+            }
 
             // 胴
-            _body = Blob(_pivot, "Body", 0.95f, 0.62f, Fur, 10, new Vector2(0f, 0f), ellipse: false);
-            Blob(_body, "Haunch", 0.6f, 0.62f, Fur, 9, new Vector2(-0.34f, 0.0f));
-            Blob(_body, "Belly", 0.66f, 0.34f, Belly, 11, new Vector2(0.06f, -0.16f));
-            Blob(_body, "Stripe1", 0.30f, 0.09f, FurDark, 12, new Vector2(-0.02f, 0.17f), ellipse: false);
-            Blob(_body, "Stripe2", 0.22f, 0.08f, FurDark, 12, new Vector2(0.22f, 0.13f), ellipse: false);
+            var body = Blob(_pivot, "Body", 0.98f, 0.62f, Fur, 10, Vector2.zero, ellipse: false);
+            Blob(body, "BodyRim", 1.12f, 0.74f, FurRim, 9, Vector2.zero, ellipse: false);
+            Blob(body, "Haunch", 0.64f, 0.64f, Fur, 11, new Vector2(-0.34f, 0f));
+            Blob(body, "Belly", 0.66f, 0.32f, Grey, 12, new Vector2(0.08f, -0.17f));
+            Blob(body, "Stripe1", 0.34f, 0.10f, FurDeep, 12, new Vector2(-0.02f, 0.18f), ellipse: false);
 
-            // 手前の脚
-            _legBack  = Limb(_pivot, "LegBack",  0.18f, 0.36f, Fur, 11, new Vector2(-0.24f, -0.16f));
-            _legFront = Limb(_pivot, "LegFront", 0.18f, 0.36f, Fur, 12, new Vector2( 0.30f, -0.16f));
+            // 手前の脚（先に肉球）
+            _legBack = Seg(_pivot, "LegBack", 0.36f, 0.18f, Fur, 13);
+            _legFront = Seg(_pivot, "LegFront", 0.36f, 0.18f, Fur, 13);
+            _legBack.localPosition = new Vector2(-0.22f, -0.14f);
+            _legFront.localPosition = new Vector2(0.30f, -0.14f);
+            Blob(_legBack, "PawB", 0.2f, 0.12f, Grey, 13, new Vector2(0f, -0.34f));
+            Blob(_legFront, "PawF", 0.2f, 0.12f, Grey, 13, new Vector2(0f, -0.34f));
 
             // 頭
-            _head = Blob(_pivot, "Head", 0.52f, 0.48f, Fur, 13, new Vector2(0.50f, 0.26f), ellipse: false);
-            _earL = Limb(_head, "EarL", 0.24f, 0.24f, Fur, 12, new Vector2(-0.10f, 0.20f));
-            _earR = Limb(_head, "EarR", 0.24f, 0.24f, Fur, 12, new Vector2( 0.14f, 0.22f));
-            Blob(_earL, "EarInL", 0.12f, 0.12f, Pink, 13, new Vector2(0f, -0.12f));
-            Blob(_earR, "EarInR", 0.12f, 0.12f, Pink, 13, new Vector2(0f, -0.12f));
-            Blob(_head, "Muzzle", 0.30f, 0.22f, Belly, 14, new Vector2(0.16f, -0.12f));
-            Blob(_head, "Nose", 0.07f, 0.06f, Pink, 15, new Vector2(0.25f, -0.10f), ellipse: false);
-            _eye = Blob(_head, "Eye", 0.10f, 0.12f, Ink, 15, new Vector2(0.10f, 0.04f));
-            Blob(_head, "Cheek", 0.24f, 0.06f, FurDark, 13, new Vector2(0.02f, -0.02f), ellipse: false);
-
-            _earL.localRotation = Quaternion.Euler(0, 0, 14f);
-            _earR.localRotation = Quaternion.Euler(0, 0, -12f);
+            _head = Blob(_pivot, "Head", 0.54f, 0.5f, Fur, 14, new Vector2(0.5f, 0.28f), ellipse: false);
+            Blob(_head, "HeadRim", 0.66f, 0.62f, FurRim, 13, Vector2.zero, ellipse: false);
+            _earL = Ear(_head, "EarFar", new Vector2(-0.12f, 0.16f), -20f, 12);   // 奥耳（頭より後ろ）
+            _earR = Ear(_head, "EarNear", new Vector2(0.13f, 0.18f), 16f, 15);    // 手前耳
+            Blob(_head, "Muzzle", 0.32f, 0.22f, Grey, 16, new Vector2(0.16f, -0.12f));
+            Blob(_head, "Nose", 0.08f, 0.06f, Pink, 17, new Vector2(0.25f, -0.09f), ellipse: false);
+            _eye = Blob(_head, "Eye", 0.17f, 0.18f, EyeCol, 17, new Vector2(0.11f, 0.04f));
+            _pupil = Blob(_eye, "Pupil", 0.055f, 0.15f, Pupil, 18, new Vector2(0.02f, 0f));
+            Blob(_head, "Whisker", 0.34f, 0.02f, Grey, 16, new Vector2(0.24f, -0.13f), ellipse: false);
         }
 
-        // ---------- 駆動 ----------
+        // ---------------- 駆動 ----------------
 
-        public void SetFacing(int facing)
-        {
-            if (facing != 0) _facing = facing;
-        }
+        public void SetFacing(int facing) { if (facing != 0) _facing = facing; }
 
         public void Tick(CatState state, float speed01, float vy)
         {
@@ -119,16 +144,9 @@ namespace JumpItemGame
             _vy = vy;
         }
 
-        public void Land(float impact01)
-        {
-            _land = Mathf.Clamp01(impact01);
-        }
+        public void Land(float impact01) => _land = Mathf.Clamp01(impact01);
 
-        public void AirJump()
-        {
-            _spin = 360f * _facing; // 1回転
-            _land = 0f;
-        }
+        public void AirJump() { _spin = 360f * _facing; _land = 0f; }
 
         void Update()
         {
@@ -138,13 +156,12 @@ namespace JumpItemGame
 
             _land = Mathf.MoveTowards(_land, 0f, dt * 3.5f);
             _spin = Mathf.MoveTowards(_spin, 0f, dt * 900f);
+            _spinNode.localRotation = Quaternion.Euler(0, 0, _spin);
 
             UpdateSquash(dt);
-            UpdateTail(dt);
-            UpdateLegs();
+            UpdateTail();
+            UpdateLegs(dt);
             UpdateHeadEars(dt);
-
-            _spinNode.localRotation = Quaternion.Euler(0, 0, _spin);
         }
 
         void UpdateSquash(float dt)
@@ -167,51 +184,50 @@ namespace JumpItemGame
             _pivot.localScale = new Vector3(_squash.x, _squash.y, 1f);
         }
 
-        void UpdateTail(float dt)
+        void UpdateTail()
         {
-            float baseCurl, wag;
+            float a0, da, speed, amp;
             switch (_state)
             {
-                case CatState.Run:
-                    baseCurl = 20f; wag = Mathf.Sin(_animT * 14f) * 10f; break;
-                case CatState.Jump:
-                    baseCurl = -35f; wag = Mathf.Sin(_animT * 6f) * 6f; break;
-                case CatState.Fall:
-                    baseCurl = 40f; wag = Mathf.Sin(_animT * 8f) * 8f; break;
-                default:
-                    baseCurl = 12f; wag = Mathf.Sin(_animT * 2.2f) * 14f; break;
+                case CatState.Run:  a0 = 150f; da = -22f; speed = 13f; amp = 7f; break;
+                case CatState.Jump: a0 = 120f; da = -18f; speed = 7f;  amp = 6f; break;
+                case CatState.Fall: a0 = 188f; da = -14f; speed = 8f;  amp = 11f; break;
+                default:            a0 = 160f; da = -30f; speed = 2.6f; amp = 10f; break;
             }
-            SetZ(_tail0, 150f + baseCurl + wag, dt, 10f);
-            SetZ(_tail1, -30f + wag * 1.2f, dt, 10f);
-            SetZ(_tail2, -24f + wag * 1.4f, dt, 10f);
+
+            Vector2 p = _tailBase;
+            for (int i = 0; i < 4; i++)
+            {
+                float wave = Mathf.Sin(_animT * speed - i * 0.7f) * amp * (0.4f + i * 0.28f);
+                float ang = a0 + da * i + wave;
+                float rad = ang * Mathf.Deg2Rad;
+                Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+                Vector2 next = p + dir * _tailLen[i];
+                _tail[i].localPosition = (p + next) * 0.5f;
+                _tail[i].localRotation = Quaternion.Euler(0, 0, ang + 90f);
+                p = next;
+            }
         }
 
-        void UpdateLegs()
+        void UpdateLegs(float dt)
         {
             float f, b, ff, bf;
             if (_state == CatState.Run)
             {
                 float c = _animT * (10f + _speed01 * 10f);
-                float amp = 32f + _speed01 * 16f;
+                float amp = 34f + _speed01 * 16f;
                 f = Mathf.Sin(c) * amp;
                 b = Mathf.Sin(c + Mathf.PI) * amp;
                 ff = Mathf.Sin(c + Mathf.PI) * amp;
                 bf = Mathf.Sin(c) * amp;
             }
-            else if (_state == CatState.Jump)
-            {
-                f = -58f; b = 46f; ff = -46f; bf = 38f;
-            }
-            else if (_state == CatState.Fall)
-            {
-                f = 22f; b = -20f; ff = 16f; bf = -14f;
-            }
+            else if (_state == CatState.Jump) { f = -58f; b = 46f; ff = -46f; bf = 38f; }
+            else if (_state == CatState.Fall) { f = 24f; b = -20f; ff = 16f; bf = -14f; }
             else
             {
                 float idle = Mathf.Sin(_animT * 2.4f) * 2f;
                 f = idle; b = -idle; ff = idle; bf = -idle;
             }
-            float dt = Time.deltaTime;
             SetZ(_legFront, f, dt, 18f);
             SetZ(_legBack, b, dt, 18f);
             SetZ(_legFrontFar, ff, dt, 18f);
@@ -220,24 +236,28 @@ namespace JumpItemGame
 
         void UpdateHeadEars(float dt)
         {
-            // 頭の上下・向き
             float headZ = _state == CatState.Run ? Mathf.Sin(_animT * (10f + _speed01 * 10f) * 2f) * 3f
-                        : _state == CatState.Jump ? 8f
+                        : _state == CatState.Jump ? 7f
                         : _state == CatState.Fall ? -6f
                         : Mathf.Sin(_animT * 2.2f) * 2f;
             SetZ(_head, headZ, dt, 12f);
 
-            float earBack = (_state == CatState.Jump || _state == CatState.Fall) ? 22f : 0f;
-            float twitch = Mathf.Sin(_animT * 3.1f) > 0.96f ? 10f : 0f;
-            SetZ(_earL, 14f - earBack - twitch, dt, 14f);
-            SetZ(_earR, -12f + earBack + twitch, dt, 14f);
+            bool flat = _state == CatState.Jump || _state == CatState.Fall;
+            float twitch = Mathf.Sin(_animT * 3.1f) > 0.95f ? 12f : 0f;
+            SetZ(_earL, (-20f) + (flat ? -34f : 0f) - twitch, dt, 14f);
+            SetZ(_earR, (16f) + (flat ? 30f : 0f) + twitch, dt, 14f);
 
-            // 瞬き
             _blinkTimer -= dt;
             if (_blinkTimer <= 0f) { _blink = 1f; _blinkTimer = Random.Range(1.8f, 4.5f); }
             _blink = Mathf.MoveTowards(_blink, 0f, dt * 8f);
-            float ey = Mathf.Lerp(1f, 0.12f, _blink);
-            _eye.localScale = new Vector3(1f, ey, 1f);
+            _eye.localScale = new Vector3(1f, Mathf.Lerp(1f, 0.12f, _blink), 1f);
+
+            // 目線を進行方向へ（見た目のわずかな生き感）
+            if (_pupil != null)
+            {
+                float look = _state == CatState.Fall ? -0.06f : 0.05f;
+                _pupil.localPosition = Vector3.Lerp(_pupil.localPosition, new Vector3(look, 0f, 0f), 1f - Mathf.Exp(-8f * dt));
+            }
         }
 
         static void SetZ(Transform t, float targetDeg, float dt, float speed)

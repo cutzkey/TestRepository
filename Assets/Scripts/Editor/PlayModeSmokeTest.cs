@@ -14,6 +14,7 @@ namespace JumpItemGame.EditorTools
         static int _errors;
         static double _enterAt;
         static bool _poked;
+        static bool _stage2;
         static bool _finishing;
 
         static bool _savedOptEnabled;
@@ -37,6 +38,7 @@ namespace JumpItemGame.EditorTools
             EditorApplication.update += OnUpdate;
             _errors = 0;
             _poked = false;
+            _stage2 = false;
             _finishing = false;
             _enterAt = EditorApplication.timeSinceStartup;
             EditorApplication.isPlaying = true;
@@ -65,7 +67,15 @@ namespace JumpItemGame.EditorTools
                 Debug.Log($"[SmokeTest] poked player (charge={(charge != null)}, rb={(rb != null)})");
             }
 
-            if (!_finishing && t > 5.5)
+            // ステージ2 の構築も通す
+            if (EditorApplication.isPlaying && _poked && !_stage2 && t > 3.5)
+            {
+                _stage2 = true;
+                if (StageBuilder.Instance != null) StageBuilder.Instance.LoadStage(2);
+                Debug.Log("[SmokeTest] loaded stage 2");
+            }
+
+            if (!_finishing && t > 6.5)
             {
                 _finishing = true;
                 if (EditorApplication.isPlaying) EditorApplication.isPlaying = false;

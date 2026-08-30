@@ -42,6 +42,9 @@ namespace JumpItemGame
         CameraFollow _cam;
 
         bool _grounded, _wasGrounded;
+        public bool Grounded => _grounded;
+        public int Facing => _facing;
+
         float _coyote, _buffer;
         float _defaultGravity;
         bool _jumpCut;            // 上昇中にボタンが離された

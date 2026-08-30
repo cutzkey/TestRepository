@@ -22,6 +22,7 @@ namespace JumpItemGame
 
         GameObject _stageRoot;
         GameObject _managerRoot;
+        int _stage = 1;
 
         void Awake()
         {
@@ -34,6 +35,12 @@ namespace JumpItemGame
             if (Instance == this) Instance = null;
         }
 
+        public void LoadStage(int n)
+        {
+            _stage = Mathf.Clamp(n, 1, LevelCatalog.Count);
+            Rebuild();
+        }
+
         public void Rebuild()
         {
             if (_stageRoot != null)
@@ -42,7 +49,7 @@ namespace JumpItemGame
                 Destroy(_stageRoot);
             }
 
-            var level = Stage1Layout.Build();
+            var level = LevelCatalog.Build(_stage);
 
             _stageRoot = new GameObject("Stage");
             var root = _stageRoot.transform;
@@ -55,10 +62,11 @@ namespace JumpItemGame
             }
             var gm = _managerRoot.GetComponent<GameManager>();
             gm.ResetForRebuild();
+            gm.SetStage(_stage, LevelCatalog.Count);
             gm.KillY = level.killY;
 
             var player = BuildPlayer(level.playerStart, root);
-            SetupCamera(player.transform);
+            SetupCamera(player);
 
             BuildBackground(root);
             BuildGround(level, root);
@@ -131,7 +139,7 @@ namespace JumpItemGame
                 var block = PrimitiveFactory.CreateBlock($"Hazard_{i}", r, hazardColor, parent, solid: false, trigger: true);
                 block.AddComponent<Hazard>();
 
-                int spikes = Mathf.Max(2, Mathf.RoundToInt(r.width / 0.55f));
+                int spikes = Mathf.Clamp(Mathf.RoundToInt(r.width / 0.55f), 2, 64);
                 for (int k = 0; k < spikes; k++)
                 {
                     var t = new GameObject("Spike");
@@ -239,7 +247,7 @@ namespace JumpItemGame
             return pc;
         }
 
-        void SetupCamera(Transform target)
+        void SetupCamera(PlayerController2D player)
         {
             var cam = Camera.main;
             if (cam == null)
@@ -252,11 +260,13 @@ namespace JumpItemGame
             cam.orthographicSize = 6.5f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = backgroundColor;
-            cam.transform.position = new Vector3(target.position.x, target.position.y + 1.6f, -10f);
+            cam.transform.position = new Vector3(player.transform.position.x, player.transform.position.y + 1.6f, -10f);
 
             var follow = cam.GetComponent<CameraFollow>();
             if (follow == null) follow = cam.gameObject.AddComponent<CameraFollow>();
-            follow.target = target;
+            follow.target = player.transform;
+            follow.player = player;
+            follow.Snap();
         }
     }
 }

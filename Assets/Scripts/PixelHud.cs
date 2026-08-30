@@ -46,6 +46,13 @@ namespace JumpItemGame
             PixelUI.SkullIcon(new Rect(x2, y2, sk, sk), PixelUI.Ink);
             PixelFont.Draw(x2 + sk + 3 * s, y2 + (sk - line) / 2f, "X" + deaths, s, PixelUI.Ink);
 
+            // ---- 右上: ステージ番号 ----
+            string stage = $"STAGE {gm.Stage} / {gm.StageCount}";
+            var pS = new Rect(Screen.width - pad - (PixelFont.Width(stage, s) + 2 * pad + 6 * s), pad,
+                PixelFont.Width(stage, s) + 2 * pad + 6 * s, line + 2 * pad + 6 * s);
+            PixelUI.Panel(pS, s);
+            PixelFont.Draw(pS.x + 3 * s + pad, pS.y + 3 * s + pad, stage, s, PixelUI.Ink);
+
             // ---- パネル3: 操作説明 ----
             string help = "MOVE  A D     JUMP  SPACE     RESTART  R";
             var p3 = new Rect(pad, Screen.height - pad - (line + 2 * pad + 6 * s),
@@ -64,15 +71,17 @@ namespace JumpItemGame
             {
                 PixelUI.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, 0.55f));
                 int bs = s + 1;
-                string t = "STAGE CLEAR!";
-                var wp = new Rect(0, 0, PixelFont.Width(t, bs) + 24 * bs, 40 * bs);
+                bool more = gm.HasNextStage;
+                string t = more ? $"STAGE {gm.Stage} CLEAR!" : "ALL CLEAR!";
+                string sub = more ? $"PRESS  SPACE  FOR  STAGE {gm.Stage + 1}" : "PRESS  SPACE  TO  REPLAY";
+                var wp = new Rect(0, 0, Mathf.Max(PixelFont.Width(t, bs), PixelFont.Width(sub, s)) + 20 * bs, 40 * bs);
                 wp.center = new Vector2(Screen.width / 2f, Screen.height / 2f);
                 PixelUI.Panel(wp, bs);
                 PixelFont.Draw(wp.center.x, wp.y + 6 * bs, t, bs, PixelUI.Gold, PixelFont.Align.Center);
                 PixelFont.Draw(wp.center.x, wp.y + 6 * bs + PixelFont.Height(bs) + 6 * bs,
                     "DEATHS  " + gm.Deaths, s, PixelUI.Ink, PixelFont.Align.Center);
                 PixelFont.Draw(wp.center.x, wp.yMax - 6 * bs - PixelFont.Height(s),
-                    "PRESS  R  TO  RETRY", s, PixelUI.Ink, PixelFont.Align.Center);
+                    sub, s, PixelUI.Ink, PixelFont.Align.Center);
             }
         }
     }
