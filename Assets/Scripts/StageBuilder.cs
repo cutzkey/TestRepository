@@ -1,24 +1,24 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace JumpItemGame
 {
     /// <summary>
     /// シーンに1つ置くだけ。Awake でステージ・プレイヤー・カメラ・HUD を実行時生成する。
     /// アート素材やプレハブ不要 = プロジェクトを開いて Play するだけで遊べる。
-    /// リスタート(R)は Rebuild() で丸ごと組み直す（ビルド設定への登録に依存しない）。
+    /// リスタート(R)は Rebuild() で丸ごと組み直す。
     /// </summary>
     public class StageBuilder : MonoBehaviour
     {
         public static StageBuilder Instance { get; private set; }
 
-        [Header("色")]
-        public Color groundColor = new Color(0.36f, 0.42f, 0.34f);
-        public Color groundEdgeColor = new Color(0.52f, 0.60f, 0.40f);
-        public Color hazardColor = new Color(0.80f, 0.24f, 0.24f);
-        public Color playerColor = new Color(0.30f, 0.60f, 1f);
-        public Color checkpointColor = new Color(0.95f, 0.85f, 0.30f);
-        public Color goalColor = new Color(0.30f, 0.95f, 0.45f);
-        public Color backgroundColor = new Color(0.09f, 0.10f, 0.14f);
+        [Header("色（テラリア風）")]
+        public Color dirtColor = new Color(0.42f, 0.28f, 0.18f);
+        public Color grassColor = new Color(0.36f, 0.62f, 0.30f);
+        public Color hazardColor = new Color(0.72f, 0.20f, 0.22f);
+        public Color checkpointColor = new Color(0.98f, 0.86f, 0.32f);
+        public Color goalColor = new Color(0.35f, 0.95f, 0.5f);
+        public Color backgroundColor = new Color(0.10f, 0.11f, 0.17f);
 
         GameObject _stageRoot;
         GameObject _managerRoot;
@@ -38,7 +38,7 @@ namespace JumpItemGame
         {
             if (_stageRoot != null)
             {
-                _stageRoot.SetActive(false); // 旧オブジェクトの Update を即停止
+                _stageRoot.SetActive(false);
                 Destroy(_stageRoot);
             }
 
@@ -47,28 +47,65 @@ namespace JumpItemGame
             _stageRoot = new GameObject("Stage");
             var root = _stageRoot.transform;
 
-            // GameManager は作り直さず使い回す（シングルトンの二重生成を避ける）
             if (_managerRoot == null)
             {
                 _managerRoot = new GameObject("GameManager");
                 _managerRoot.AddComponent<GameManager>();
-                _managerRoot.AddComponent<SimpleHud>();
+                _managerRoot.AddComponent<PixelHud>();
             }
             var gm = _managerRoot.GetComponent<GameManager>();
             gm.ResetForRebuild();
             gm.KillY = level.killY;
 
+            var player = BuildPlayer(level.playerStart, root);
+            SetupCamera(player.transform);
+
+            BuildBackground(root);
             BuildGround(level, root);
             BuildHazards(level, root);
             BuildSpawners(level, root);
             BuildCheckpoints(level, root);
             BuildGoal(level, root);
 
-            var player = BuildPlayer(level.playerStart, root);
             gm.RegisterPlayer(player, level.playerStart);
-
-            SetupCamera(player.transform);
         }
+
+        // ---------------- 背景（パララックス） ----------------
+
+        void BuildBackground(Transform root)
+        {
+            var cam = Camera.main != null ? Camera.main.transform : null;
+            AddParallaxLayer(root, cam, 0.25f, -60, new Color(0.14f, 0.15f, 0.24f), 7f, 10f);
+            AddParallaxLayer(root, cam, 0.5f, -40, new Color(0.17f, 0.16f, 0.26f), 4f, 6f);
+        }
+
+        void AddParallaxLayer(Transform root, Transform cam, float factor, int order, Color color, float minH, float maxH)
+        {
+            var go = new GameObject($"BG_{factor}");
+            go.transform.SetParent(root, false);
+            var pl = go.AddComponent<ParallaxLayer>();
+            pl.cam = cam;
+            pl.factor = factor;
+
+            var rng = new System.Random(order);
+            for (int i = 0; i < 26; i++)
+            {
+                float x = i * 12f - 20f;
+                float hgt = Mathf.Lerp(minH, maxH, (float)rng.NextDouble());
+                float w = Mathf.Lerp(8f, 16f, (float)rng.NextDouble());
+                var b = new GameObject("hill");
+                b.transform.SetParent(go.transform, false);
+                b.transform.localPosition = new Vector3(x, hgt / 2f - 2f, 0f);
+                b.transform.localScale = new Vector3(w, hgt, 1f);
+                var sr = b.AddComponent<SpriteRenderer>();
+                sr.sprite = PixelArt.RoundRect(48, 48, 14, (Color32)color, 48);
+                sr.sharedMaterial = PixelArt.Mat;
+                sr.color = color;
+                sr.sortingOrder = order;
+            }
+        }
+
+        // ---------------- 地形 ----------------
 
         void BuildGround(LevelData level, Transform root)
         {
@@ -77,10 +114,9 @@ namespace JumpItemGame
             int i = 0;
             foreach (var r in level.ground)
             {
-                PrimitiveFactory.CreateBlock($"Slab_{i}", r, groundColor, parent, solid: true);
-                // 上面のふち（見やすさ用の装飾、当たり判定なし）
-                var edge = new Rect(r.xMin, r.yMax - 0.14f, r.width, 0.14f);
-                PrimitiveFactory.CreateBlock($"Edge_{i}", edge, groundEdgeColor, parent, solid: false, sortingOrder: 1);
+                PrimitiveFactory.CreateBlock($"Slab_{i}", r, dirtColor, parent, solid: true);
+                var grass = new Rect(r.xMin, r.yMax - 0.28f, r.width, 0.28f);
+                PrimitiveFactory.CreateBlock($"Grass_{i}", grass, grassColor, parent, solid: false, sortingOrder: 1);
                 i++;
             }
         }
@@ -95,18 +131,18 @@ namespace JumpItemGame
                 var block = PrimitiveFactory.CreateBlock($"Hazard_{i}", r, hazardColor, parent, solid: false, trigger: true);
                 block.AddComponent<Hazard>();
 
-                int spikes = Mathf.Max(2, Mathf.RoundToInt(r.width / 0.6f));
+                int spikes = Mathf.Max(2, Mathf.RoundToInt(r.width / 0.55f));
                 for (int k = 0; k < spikes; k++)
                 {
                     var t = new GameObject("Spike");
                     t.transform.SetParent(block.transform, false);
                     float localX = -0.5f + (k + 0.5f) / spikes;
-                    t.transform.localPosition = new Vector3(localX, 0.5f, 0f);
-                    t.transform.localScale = new Vector3(0.9f / block.transform.localScale.x, 1.1f / block.transform.localScale.y, 1f);
+                    t.transform.localPosition = new Vector3(localX, 0.55f, 0f);
+                    t.transform.localScale = new Vector3(1.0f / block.transform.localScale.x, 1.3f / block.transform.localScale.y, 1f);
                     var sr = t.AddComponent<SpriteRenderer>();
                     sr.sprite = PrimitiveFactory.Triangle;
                     sr.sharedMaterial = PrimitiveFactory.SpriteMaterial;
-                    sr.color = new Color(0.95f, 0.5f, 0.5f);
+                    sr.color = new Color(0.85f, 0.85f, 0.9f);
                     sr.sortingOrder = 2;
                 }
                 i++;
@@ -118,17 +154,16 @@ namespace JumpItemGame
             var parent = new GameObject("ItemSpawners").transform;
             parent.SetParent(root, false);
             int i = 0;
-            foreach (var pos in level.itemSpawners)
+            foreach (var def in level.itemSpawners)
             {
                 var go = new GameObject($"Spawner_{i}");
                 go.transform.SetParent(parent, false);
-                go.transform.position = pos;
-                go.AddComponent<ItemSpawner>();
+                go.transform.position = def.pos;
+                go.AddComponent<ItemSpawner>().amount = def.amount;
                 i++;
             }
         }
 
-        /// <summary>スケールなしの GameObject + トリガー BoxCollider2D。見た目は子スプライトで付ける。</summary>
         static GameObject CreateTriggerVolume(string name, Vector2 center, Vector2 size, Transform parent)
         {
             var go = new GameObject(name);
@@ -182,20 +217,19 @@ namespace JumpItemGame
             go.transform.SetParent(root, false);
             go.transform.position = start;
 
-            var body = new GameObject("Sprite");
-            body.transform.SetParent(go.transform, false);
-            body.transform.localScale = new Vector3(0.8f, 1.1f, 1f);
-            var sr = body.AddComponent<SpriteRenderer>();
-            sr.sprite = PrimitiveFactory.Square;
-            sr.sharedMaterial = PrimitiveFactory.SpriteMaterial;
-            sr.color = playerColor;
-            sr.sortingOrder = 10;
+            var sg = go.AddComponent<SortingGroup>();
+            sg.sortingOrder = 30;
+
+            var catGO = new GameObject("Cat");
+            catGO.transform.SetParent(go.transform, false);
+            catGO.transform.localPosition = new Vector3(0f, -0.06f, 0f);
+            catGO.AddComponent<CatAnimator>();
 
             var rb = go.AddComponent<Rigidbody2D>();
             rb.freezeRotation = true;
 
             var col = go.AddComponent<CapsuleCollider2D>();
-            col.size = new Vector2(0.78f, 1.08f);
+            col.size = new Vector2(0.72f, 1.05f);
             col.direction = CapsuleDirection2D.Vertical;
 
             go.AddComponent<JumpCharge>();
@@ -210,15 +244,15 @@ namespace JumpItemGame
             var cam = Camera.main;
             if (cam == null)
             {
-                var go = new GameObject("Main Camera") { tag = "MainCamera" };
-                cam = go.AddComponent<Camera>();
-                go.AddComponent<AudioListener>();
+                var cgo = new GameObject("Main Camera") { tag = "MainCamera" };
+                cam = cgo.AddComponent<Camera>();
+                cgo.AddComponent<AudioListener>();
             }
             cam.orthographic = true;
             cam.orthographicSize = 6.5f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = backgroundColor;
-            cam.transform.position = new Vector3(target.position.x, target.position.y + 1.5f, -10f);
+            cam.transform.position = new Vector3(target.position.x, target.position.y + 1.6f, -10f);
 
             var follow = cam.GetComponent<CameraFollow>();
             if (follow == null) follow = cam.gameObject.AddComponent<CameraFollow>();

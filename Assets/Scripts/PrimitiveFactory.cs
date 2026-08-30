@@ -13,6 +13,7 @@ namespace JumpItemGame
         static Sprite _square;
         static Sprite _circle;
         static Sprite _triangle;
+        static Sprite _diamond;
         static Material _mat;
 
         public static Material SpriteMaterial
@@ -72,6 +73,19 @@ namespace JumpItemGame
             }
         }
 
+        public static Sprite Diamond
+        {
+            get
+            {
+                if (_diamond == null)
+                {
+                    _diamond = SolidSprite(32, 32, (x, y) =>
+                        Mathf.Abs(x - 15.5f) / 15.5f + Mathf.Abs(y - 15.5f) / 15.5f <= 1f);
+                }
+                return _diamond;
+            }
+        }
+
         static Sprite SolidSprite(int w, int h, System.Func<int, int, bool> inside)
         {
             var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
@@ -108,33 +122,73 @@ namespace JumpItemGame
             return go;
         }
 
-        public static JumpItem CreateJumpItem(Vector3 pos, Transform parent)
+        static readonly Color[] TierCore = {
+            new Color(0.45f, 0.95f, 0.55f), // 1: 緑（単発）
+            new Color(1f, 0.82f, 0.25f),    // 2: 金（二段）
+            new Color(0.55f, 0.80f, 1f),    // 3: 空色（三段）
+        };
+
+        public static JumpItem CreateJumpItem(Vector3 pos, Transform parent, int amount)
         {
+            amount = Mathf.Clamp(amount, 1, 3);
+            Color core = TierCore[amount - 1];
+
             var go = new GameObject("JumpItem");
             go.transform.SetParent(parent, false);
             go.transform.position = pos;
-            go.transform.localScale = new Vector3(0.7f, 0.7f, 1f);
 
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = Circle;
+            var gem = new GameObject("Gem");
+            gem.transform.SetParent(go.transform, false);
+            gem.transform.localScale = new Vector3(0.5f, 0.7f, 1f);
+            var sr = gem.AddComponent<SpriteRenderer>();
+            sr.sprite = Diamond;
             sr.sharedMaterial = SpriteMaterial;
-            sr.color = new Color(1f, 0.86f, 0.2f);
-            sr.sortingOrder = 5;
+            sr.color = core;
+            sr.sortingOrder = 6;
+
+            var shine = new GameObject("Shine");
+            shine.transform.SetParent(gem.transform, false);
+            shine.transform.localPosition = new Vector3(-0.12f, 0.18f, 0f);
+            shine.transform.localScale = new Vector3(0.28f, 0.28f, 1f);
+            var ssr = shine.AddComponent<SpriteRenderer>();
+            ssr.sprite = Diamond;
+            ssr.sharedMaterial = SpriteMaterial;
+            ssr.color = new Color(1f, 1f, 1f, 0.9f);
+            ssr.sortingOrder = 7;
 
             var glow = new GameObject("Glow");
             glow.transform.SetParent(go.transform, false);
-            glow.transform.localScale = Vector3.one * 1.6f;
+            glow.transform.localScale = Vector3.one * 1.7f;
             var gsr = glow.AddComponent<SpriteRenderer>();
             gsr.sprite = Circle;
             gsr.sharedMaterial = SpriteMaterial;
-            gsr.color = new Color(1f, 0.9f, 0.3f, 0.25f);
-            gsr.sortingOrder = 4;
+            gsr.color = new Color(core.r, core.g, core.b, 0.22f);
+            gsr.sortingOrder = 5;
+
+            // 個数を示す周回ピップ
+            var pivot = new GameObject("Pips");
+            pivot.transform.SetParent(go.transform, false);
+            for (int i = 0; i < amount; i++)
+            {
+                var pip = new GameObject("Pip");
+                pip.transform.SetParent(pivot.transform, false);
+                float a = i * Mathf.PI * 2f / amount;
+                pip.transform.localPosition = new Vector3(Mathf.Cos(a) * 0.62f, Mathf.Sin(a) * 0.62f, 0f);
+                pip.transform.localScale = Vector3.one * 0.16f;
+                var psr = pip.AddComponent<SpriteRenderer>();
+                psr.sprite = Diamond;
+                psr.sharedMaterial = SpriteMaterial;
+                psr.color = Color.white;
+                psr.sortingOrder = 7;
+            }
 
             var col = go.AddComponent<CircleCollider2D>();
             col.isTrigger = true;
-            col.radius = 0.75f;
+            col.radius = 0.8f;
 
-            return go.AddComponent<JumpItem>();
+            var item = go.AddComponent<JumpItem>();
+            item.grantAmount = amount;
+            return item;
         }
     }
 }

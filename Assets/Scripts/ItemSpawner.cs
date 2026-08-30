@@ -3,11 +3,12 @@ using UnityEngine;
 namespace JumpItemGame
 {
     /// <summary>
-    /// 一定位置にジャンプアイテムを生成する。
+    /// 一定位置にジャンプアイテムを生成する。amount = 付与するストック数（1..3）。
     /// プレイヤーが接地するたびに GameManager から Refill() が呼ばれ、空なら再生成する。
     /// </summary>
     public class ItemSpawner : MonoBehaviour
     {
+        public int amount = 1;
         public float respawnDelay = 0.35f;
 
         JumpItem _current;
@@ -17,14 +18,12 @@ namespace JumpItemGame
 
         void OnEnable()
         {
-            if (GameManager.Instance != null)
-                GameManager.Instance.RegisterSpawner(this);
+            if (GameManager.Instance != null) GameManager.Instance.RegisterSpawner(this);
         }
 
         void Start()
         {
-            if (GameManager.Instance != null)
-                GameManager.Instance.RegisterSpawner(this);
+            if (GameManager.Instance != null) GameManager.Instance.RegisterSpawner(this);
             SpawnNow();
         }
 
@@ -37,25 +36,20 @@ namespace JumpItemGame
             }
         }
 
-        /// <summary>アイテムが取られた。</summary>
-        public void NotifyItemTaken()
-        {
-            _current = null;
-        }
+        public void NotifyItemTaken() => _current = null;
 
-        /// <summary>接地トリガー。空なら遅延後に再生成を予約する。</summary>
+        /// <summary>接地トリガー。空なら遅延後に再生成を予約。</summary>
         public void Refill()
         {
             if (!IsEmpty || _refillAt >= 0f) return;
             _refillAt = Time.time + respawnDelay;
         }
 
-        /// <summary>即時再生成（初期化・リスポーン時）。</summary>
         public void SpawnNow()
         {
             _refillAt = -1f;
             if (!IsEmpty) return;
-            _current = PrimitiveFactory.CreateJumpItem(transform.position, transform);
+            _current = PrimitiveFactory.CreateJumpItem(transform.position, transform, amount);
             _current.Owner = this;
         }
 
@@ -68,8 +62,10 @@ namespace JumpItemGame
 
         void OnDrawGizmos()
         {
-            Gizmos.color = new Color(1f, 0.85f, 0.2f, 0.9f);
-            Gizmos.DrawWireSphere(transform.position, 0.35f);
+            Gizmos.color = amount >= 3 ? new Color(0.55f, 0.8f, 1f)
+                        : amount == 2 ? new Color(1f, 0.82f, 0.25f)
+                        : new Color(0.45f, 0.95f, 0.55f);
+            Gizmos.DrawWireSphere(transform.position, 0.4f);
         }
     }
 }

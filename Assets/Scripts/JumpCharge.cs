@@ -4,37 +4,45 @@ using UnityEngine;
 namespace JumpItemGame
 {
     /// <summary>
-    /// プレイヤーが「ジャンプできる権利」を1つだけ保持する。
-    /// アイテム入手で付与、ジャンプで消費。ゲームの中心となる状態。
+    /// プレイヤーが持つ「ジャンプ回数」ストック。ゲームの中心となる状態。
+    ///   ・アイテム入手で 1〜3 個付与（アイテムの種類による）
+    ///   ・ジャンプ1回で 1 消費（地上ジャンプ・空中ジャンプ共通）
+    ///   ・2 個以上持っていれば空中でもう一度跳べる = 二段ジャンプ
+    /// 接地ではストックは減らない（アイテムを取り直す必要はない）。ミス時のみクリア。
     /// </summary>
     public class JumpCharge : MonoBehaviour
     {
-        public bool HasCharge { get; private set; }
+        [SerializeField] int max = 3;
+
+        public int Charges { get; private set; }
+        public int Max => max;
+        public bool HasCharge => Charges > 0;
 
         /// <summary>付与・消費・クリアのたびに発火（HUD 更新用）。</summary>
         public event Action Changed;
 
-        public bool TryConsume()
+        /// <summary>アイテム入手。今より多ければ引き上げる（少ないアイテムで上書きしない）。</summary>
+        public bool Grant(int amount)
         {
-            if (!HasCharge) return false;
-            HasCharge = false;
+            int target = Mathf.Clamp(Mathf.Max(Charges, amount), 0, max);
+            if (target == Charges) return false;
+            Charges = target;
             Changed?.Invoke();
             return true;
         }
 
-        /// <summary>すでに持っていれば false（アイテムを無駄に消費させない）。</summary>
-        public bool Grant()
+        public bool TryConsume()
         {
-            if (HasCharge) return false;
-            HasCharge = true;
+            if (Charges <= 0) return false;
+            Charges--;
             Changed?.Invoke();
             return true;
         }
 
         public void Clear()
         {
-            if (!HasCharge) return;
-            HasCharge = false;
+            if (Charges == 0) return;
+            Charges = 0;
             Changed?.Invoke();
         }
     }
